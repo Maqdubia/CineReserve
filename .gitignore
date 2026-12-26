@@ -1,0 +1,30 @@
+# Python / Django
+.venv/
+__pycache__/
+*.py[cod]
+backend/staticfiles/
+backend/.env
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+
+# Project-local MySQL 8.4 data directory (contains the live database files)
+mysql-data/
+
+# Logs / tooling
+*.log
+.newman/
+postman/*.newman-*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+venv/

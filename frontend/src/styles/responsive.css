@@ -1,0 +1,342 @@
+/* ==========================================================================
+   CineReserve · responsive rules
+   ========================================================================== */
+
+@media (max-width: 1040px) {
+  .booking-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .order-panel {
+    position: static;
+  }
+
+  .show-header {
+    grid-template-columns: 160px minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .movie-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+    padding-block: 46px 64px;
+    min-height: 0;
+  }
+
+  .hero__visual {
+    order: -1;
+  }
+
+  .hero__poster {
+    width: min(64%, 260px);
+  }
+
+  .hero__ticket {
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-62%) rotate(-3deg);
+  }
+
+  .perks {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: -28px;
+  }
+
+  .ticket__main {
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 22px;
+    padding: 22px;
+  }
+
+  .ticket__facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ticket__stub {
+    padding: 22px;
+  }
+
+  .booking-card {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .booking-card__side {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+    text-align: left;
+  }
+
+  .booking-card__total {
+    align-items: flex-start;
+  }
+
+  .booking-card__actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .booking-card__body {
+    padding-right: 20px;
+  }
+}
+
+@media (max-width: 760px) {
+  .navbar__inner {
+    gap: 12px;
+    height: 64px;
+  }
+
+  :root {
+    --nav-height: 64px;
+  }
+
+  .brand__text {
+    font-size: 1.45rem;
+  }
+
+  .navbar__links {
+    order: 3;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    justify-content: space-around;
+    gap: 0;
+    height: 60px;
+    padding-inline: 12px;
+    background: rgba(10, 10, 16, 0.96);
+    backdrop-filter: blur(18px);
+    border-top: 1px solid var(--border-strong);
+    margin-right: 0;
+  }
+
+  .nav-link {
+    flex: 1;
+    text-align: center;
+    padding: 10px 8px;
+    border-radius: 12px;
+    font-size: 0.86rem;
+  }
+
+  .nav-link.is-active::after {
+    bottom: 2px;
+  }
+
+  .profile-pill {
+    margin-left: auto;
+  }
+
+  .profile-pill__text small {
+    display: none;
+  }
+
+  .profile-pill__text strong {
+    max-width: 96px;
+    font-size: 0.8rem;
+  }
+
+  .footer {
+    margin-bottom: 60px;
+  }
+
+  .show-header {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px;
+  }
+
+  .show-header__poster {
+    width: 132px;
+  }
+
+  .show-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .seat-panel,
+  .order-panel {
+    padding: 18px;
+  }
+
+  .seat-panel .panel__head,
+  .order-panel .panel__head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .ticket__main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ticket__poster {
+    width: 120px;
+  }
+
+  .ticket__stub {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page {
+    padding-block: 24px 64px;
+  }
+}
+
+@media (max-width: 620px) {
+  .container,
+  .container--narrow {
+    width: min(100% - 28px, var(--max-width));
+  }
+
+  .movie-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero__title {
+    font-size: clamp(3rem, 15vw, 4.4rem);
+  }
+
+  .hero__show {
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .hero__show-divider {
+    width: 100%;
+    height: 1px;
+  }
+
+  .hero__actions .btn {
+    flex: 1;
+  }
+
+  .section__head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .show-header__title {
+    font-size: 2.4rem;
+  }
+
+  .seat {
+    width: 40px;
+    height: 38px;
+    font-size: 0.76rem;
+  }
+
+  .seatmap__row-seats {
+    gap: 6px;
+  }
+
+  .seatmap__aisle {
+    width: 16px;
+  }
+
+  .seatmap__row {
+    gap: 8px;
+  }
+
+  .ticket__facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ticket__ref strong {
+    font-size: 1.2rem;
+  }
+
+  .booking-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .booking-card__poster {
+    display: none;
+  }
+
+  .booking-card__body {
+    padding: 18px 18px 0;
+  }
+
+  .booking-card__top {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .booking-card__side {
+    padding: 14px 18px 18px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .booking-card__total {
+    align-items: flex-start;
+  }
+
+  .booking-card__actions {
+    justify-content: flex-start;
+  }
+
+  .booking-card__actions .btn {
+    flex: 1;
+  }
+
+  .filter-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .filter-tab {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 8px;
+  }
+
+  .confirm-dialog__actions {
+    flex-direction: column-reverse;
+  }
+
+  .profile-form__actions {
+    flex-direction: column-reverse;
+  }
+
+  .modal {
+    padding: 20px;
+    border-radius: 20px;
+  }
+
+  .state-card {
+    padding: 36px 22px;
+  }
+
+  .success-banner {
+    align-items: flex-start;
+    padding: 16px;
+  }
+
+  .ticket__links .btn {
+    flex: 1;
+  }
+}
+
+@media (max-width: 380px) {
+  .profile-pill__text {
+    display: none;
+  }
+
+  .seat {
+    width: 36px;
+    height: 36px;
+  }
+}

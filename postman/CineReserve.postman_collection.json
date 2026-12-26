@@ -1,0 +1,1741 @@
+{
+  "info": {
+    "_postman_id": "c1a7e5d2-6f0b-4f7e-9d5a-c1e2e3e50001",
+    "name": "CineReserve · Movie Seat Reservation API",
+    "description": "End-to-end API test collection for CineReserve (Django REST Framework + MySQL 8.4).\n\nHOW TO RUN\n1. Start MySQL and the backend: `cd backend` then `..\\.venv\\Scripts\\python.exe manage.py runserver 127.0.0.1:8000`.\n2. Make sure seed data is fresh: `..\\.venv\\Scripts\\python.exe manage.py seed_data --refresh-showtimes` (an upcoming show AND the past show are required).\n3. Import this collection, keep `base_url = http://127.0.0.1:8000/api` and run the whole collection in order (Collection Runner).\n\nWHAT IT COVERS\n- 20 seats per movie, live seat counts and backend pricing (₹150/seat, 15% off for 4+, max 6).\n- Booking happy paths: 2 seats = ₹300, 4 seats = ₹510, 6 seats = ₹765; 7 seats → 400.\n- Reserved seat → 409, past show → 409, invalid ids → 400/404, malformed JSON → 400, wrong method → 405.\n- Idempotency: first request 201, replay 200 with X-Idempotent-Replay: true and the same booking id.\n- Cancellation: seats are released, repeated cancellation → 409, history keeps CANCELLED bookings.\n- Cleanup folder cancels everything this run created, so the collection can be executed again immediately.\n\nAll ids are discovered at runtime; nothing is hard-coded to a particular database state.\nConcurrency (two guests racing for the same seat) is covered by the Django test-suite and scripts/concurrency_check.py.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 · Users",
+      "description": "Seeded booking profiles. The first profile is used as the primary user, the second as a \"rival\" guest for the conflict test.",
+      "item": [
+        {
+          "name": "List users (captures user_id / rival_user_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const users = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('At least two profiles exist', () => { pm.expect(users).to.be.an('array'); pm.expect(users.length).to.be.above(1); });",
+                  "if (users.length >= 2) {",
+                  "  pm.collectionVariables.set('user_id', users[0].id);",
+                  "  const rival = users.find((u) => u.id !== users[0].id);",
+                  "  pm.collectionVariables.set('rival_user_id', rival.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/users/"
+          },
+          "response": []
+        },
+        {
+          "name": "Create user profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const created = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('Location header points to the new user', () => pm.expect(pm.response.headers.get('Location')).to.eql('/api/users/' + created.id + '/'));",
+                  "pm.test('Profile fields are returned', () => {",
+                  "  pm.expect(created.full_name).to.eql('Postman Tester');",
+                  "  pm.expect(created.email).to.match(/^postman-[0-9a-f-]+@example\\.com$/i);",
+                  "  pm.expect(created.phone).to.eql('9876543210');",
+                  "});",
+                  "pm.collectionVariables.set('new_user_email', created.email);",
+                  "pm.collectionVariables.set('created_user_id', created.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"full_name\": \"Postman Tester\", \"email\": \"postman-{{$guid}}@example.com\", \"phone\": \"9876543210\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Duplicate email is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is EMAIL_ALREADY_EXISTS', () => pm.expect(payload.error.code).to.eql('EMAIL_ALREADY_EXISTS'));",
+                  "pm.test('Message is meaningful', () => pm.expect(payload.error.message).to.contain('already exists'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"full_name\":\"Another Tester\",\"email\":\"{{new_user_email}}\",\"phone\":\"\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get created user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const user = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Returns the created profile', () => pm.expect(user.id).to.eql(Number(pm.collectionVariables.get('created_user_id'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/users/{{created_user_id}}/"
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid user id (non-numeric) → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is INVALID_ID', () => pm.expect(payload.error.code).to.eql('INVALID_ID'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/users/abc/"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2 · Movies & Seats",
+      "description": "Discovers an upcoming show, a seeded past show, and stores the ids of the currently available seats in s1..s20 for the booking tests.",
+      "item": [
+        {
+          "name": "List movies (captures movie_id / past_movie_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const movies = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Returns a non-empty list', () => { pm.expect(movies).to.be.an('array'); pm.expect(movies.length).to.be.above(0); });",
+                  "const open = movies.filter((m) => m.is_booking_open);",
+                  "const past = movies.filter((m) => !m.is_booking_open);",
+                  "pm.test('An upcoming show exists (run: manage.py seed_data --refresh-showtimes)', () => pm.expect(open.length).to.be.above(0));",
+                  "pm.test('A past show exists for the closed-booking tests', () => pm.expect(past.length).to.be.above(0));",
+                  "pm.test('Every movie exposes 20 seats, INR 150 pricing and live availability', () => {",
+                  "  movies.forEach((m) => {",
+                  "    pm.expect(m.total_seats).to.eql(20);",
+                  "    pm.expect(m.price_per_seat).to.eql('150.00');",
+                  "    pm.expect(m.available_seats + m.booked_seats).to.eql(m.total_seats);",
+                  "  });",
+                  "});",
+                  "const chosen = open.find((m) => m.available_seats >= 16) || open[0];",
+                  "if (chosen) pm.collectionVariables.set('movie_id', chosen.id);",
+                  "if (past.length) pm.collectionVariables.set('past_movie_id', past[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/"
+          },
+          "response": []
+        },
+        {
+          "name": "Get movie detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const movie = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Returns the selected movie', () => pm.expect(movie.id).to.eql(Number(pm.collectionVariables.get('movie_id'))));",
+                  "pm.test('Seat capacity and price are present', () => { pm.expect(movie.total_seats).to.eql(20); pm.expect(movie.price_per_seat).to.eql('150.00'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/{{movie_id}}/"
+          },
+          "response": []
+        },
+        {
+          "name": "Get seat map (captures s1..s20)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Exactly 20 seats are returned', () => pm.expect(payload.seats).to.have.lengthOf(20));",
+                  "const numbers = payload.seats.map((s) => s.seat_number);",
+                  "pm.test('Seat numbers are A1-A10 and B1-B10', () => {",
+                  "  ['A', 'B'].forEach((row) => { for (let n = 1; n <= 10; n++) pm.expect(numbers).to.include(row + n); });",
+                  "});",
+                  "pm.test('Summary totals are consistent', () => {",
+                  "  pm.expect(payload.summary.total).to.eql(20);",
+                  "  pm.expect(payload.summary.available + payload.summary.booked).to.eql(20);",
+                  "});",
+                  "pm.test('Pricing rules: 150 per seat, 15% from 4 seats, max 6', () => {",
+                  "  pm.expect(payload.pricing.price_per_seat).to.eql('150.00');",
+                  "  pm.expect(payload.pricing.discount_percent).to.eql(15);",
+                  "  pm.expect(payload.pricing.discount_min_seats).to.eql(4);",
+                  "  pm.expect(payload.pricing.max_seats_per_booking).to.eql(6);",
+                  "  pm.expect(payload.pricing.currency).to.eql('INR');",
+                  "});",
+                  "const available = payload.seats.filter((s) => s.status === 'available').map((s) => s.id);",
+                  "for (let i = 0; i < 20; i++) {",
+                  "  pm.collectionVariables.set('s' + (i + 1), available[i] !== undefined ? available[i] : '');",
+                  "}",
+                  "pm.test('At least 16 seats are free for this run', () => pm.expect(available.length).to.be.at.least(16));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/{{movie_id}}/seats/"
+          },
+          "response": []
+        },
+        {
+          "name": "Seat map of the past show is closed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('is_booking_open is false', () => pm.expect(payload.movie.is_booking_open).to.eql(false));",
+                  "pm.test('Seat map still lists 20 seats', () => pm.expect(payload.seats).to.have.lengthOf(20));",
+                  "pm.collectionVariables.set('past_seat_1', payload.seats[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/{{past_movie_id}}/seats/"
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown movie → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 404 Not Found', () => pm.expect(pm.response.code).to.eql(404));",
+                  "pm.test('Error code is MOVIE_NOT_FOUND', () => pm.expect(payload.error.code).to.eql('MOVIE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/999999/"
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid movie id (non-numeric) → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is INVALID_ID', () => pm.expect(payload.error.code).to.eql('INVALID_ID'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/abc/seats/"
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown API route → JSON 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 404 Not Found', () => pm.expect(pm.response.code).to.eql(404));",
+                  "pm.test('Error code is NOT_FOUND', () => pm.expect(payload.error.code).to.eql('NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/does-not-exist/"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3 · Bookings",
+      "description": "Happy paths (2, 4 and 6 seats), backend pricing, validation errors, reserved-seat conflict, idempotency, past show and invalid requests. Seats s1..s16 are reserved by the end of this folder.",
+      "item": [
+        {
+          "name": "Book 2 seats — no discount (₹300)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('Location header points to the booking', () => pm.expect(pm.response.headers.get('Location')).to.eql('/api/bookings/' + b.id + '/'));",
+                  "pm.test('Booking is CONFIRMED with a CR- reference', () => {",
+                  "  pm.expect(b.status).to.eql('CONFIRMED');",
+                  "  pm.expect(b.booking_reference).to.match(/^CR-[0-9A-F]{8}$/);",
+                  "});",
+                  "pm.test('2 seats: 2 x 150 = 300, no discount', () => {",
+                  "  pm.expect(b.seat_count).to.eql(2);",
+                  "  pm.expect(b.currency).to.eql('INR');",
+                  "  pm.expect(b.subtotal).to.eql('300.00');",
+                  "  pm.expect(b.discount_percent).to.eql(0);",
+                  "  pm.expect(b.discount_amount).to.eql('0.00');",
+                  "  pm.expect(b.total_amount).to.eql('300.00');",
+                  "});",
+                  "pm.collectionVariables.set('basic_booking_id', b.id);",
+                  "pm.collectionVariables.set('basic_ref', b.booking_reference);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s1}}, {{s2}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get booking by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Returns the booking with user, movie and seats', () => {",
+                  "  pm.expect(b.id).to.eql(Number(pm.collectionVariables.get('basic_booking_id')));",
+                  "  pm.expect(b.seat_numbers).to.have.lengthOf(2);",
+                  "  pm.expect(b.seats[0].unit_price).to.eql('150.00');",
+                  "  pm.expect(b.user.id).to.eql(Number(pm.collectionVariables.get('user_id')));",
+                  "  pm.expect(b.movie.id).to.eql(Number(pm.collectionVariables.get('movie_id')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{basic_booking_id}}/"
+          },
+          "response": []
+        },
+        {
+          "name": "User booking history includes the new booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const history = pm.response.json();",
+                  "const basicId = Number(pm.collectionVariables.get('basic_booking_id'));",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('History is an array', () => pm.expect(history).to.be.an('array'));",
+                  "pm.test('Contains the booking just created', () => pm.expect(history.some((b) => b.id === basicId)).to.eql(true));",
+                  "pm.test('Newest booking is listed first', () => pm.expect(history[0].id).to.eql(basicId));",
+                  "pm.test('No duplicate bookings in history', () => pm.expect(new Set(history.map((b) => b.id)).size).to.eql(history.length));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/users/{{user_id}}/bookings/"
+          },
+          "response": []
+        },
+        {
+          "name": "Book 4 seats — 15% discount (₹510)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('4 seats: 600 - 15% (90) = 510', () => {",
+                  "  pm.expect(b.seat_count).to.eql(4);",
+                  "  pm.expect(b.subtotal).to.eql('600.00');",
+                  "  pm.expect(b.discount_percent).to.eql(15);",
+                  "  pm.expect(b.discount_amount).to.eql('90.00');",
+                  "  pm.expect(b.total_amount).to.eql('510.00');",
+                  "});",
+                  "pm.collectionVariables.set('discount_booking_id', b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s3}}, {{s4}}, {{s5}}, {{s6}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Book 6 seats — maximum allowed (₹765)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('6 seats: 900 - 15% (135) = 765', () => {",
+                  "  pm.expect(b.seat_count).to.eql(6);",
+                  "  pm.expect(b.subtotal).to.eql('900.00');",
+                  "  pm.expect(b.discount_percent).to.eql(15);",
+                  "  pm.expect(b.discount_amount).to.eql('135.00');",
+                  "  pm.expect(b.total_amount).to.eql('765.00');",
+                  "});",
+                  "const expectedOrder = [...b.seat_numbers].sort((a, c) => a[0].localeCompare(c[0]) || Number(a.slice(1)) - Number(c.slice(1)));",
+                  "pm.test('Seats are returned sorted by row and number', () => pm.expect(b.seat_numbers).to.eql(expectedOrder));",
+                  "pm.collectionVariables.set('max_booking_id', b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s7}}, {{s9}}, {{s8}}, {{s10}}, {{s11}}, {{s12}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject 7 seats → 400 TOO_MANY_SEATS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is TOO_MANY_SEATS', () => pm.expect(payload.error.code).to.eql('TOO_MANY_SEATS'));",
+                  "pm.test('Message explains the 6-seat limit', () => pm.expect(payload.error.message).to.contain('maximum of 6 seats'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s1}}, {{s2}}, {{s3}}, {{s4}}, {{s5}}, {{s6}}, {{s7}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject empty seat list → 400 TOO_FEW_SEATS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is TOO_FEW_SEATS', () => pm.expect(payload.error.code).to.eql('TOO_FEW_SEATS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": []}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject duplicate seats in the same request → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is DUPLICATE_SEATS', () => pm.expect(payload.error.code).to.eql('DUPLICATE_SEATS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s1}}, {{s1}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject a seat that does not exist → 400 INVALID_SEATS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is INVALID_SEATS', () => pm.expect(payload.error.code).to.eql('INVALID_SEATS'));",
+                  "pm.test('Details list the invalid seat id', () => pm.expect(payload.error.details.invalid_seat_ids).to.include(999999));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [999999]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rival guest books seat s15",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('Rival booked exactly 1 seat for 150.00', () => {",
+                  "  pm.expect(b.seat_count).to.eql(1);",
+                  "  pm.expect(b.total_amount).to.eql('150.00');",
+                  "  pm.expect(b.user.id).to.eql(Number(pm.collectionVariables.get('rival_user_id')));",
+                  "});",
+                  "pm.collectionVariables.set('rival_booking_id', b.id);",
+                  "pm.collectionVariables.set('rival_seat_number', b.seat_numbers[0]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{rival_user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s15}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Booking an already reserved seat → 409 SEAT_ALREADY_BOOKED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 409 Conflict', () => pm.expect(pm.response.code).to.eql(409));",
+                  "pm.test('Error code is SEAT_ALREADY_BOOKED', () => pm.expect(payload.error.code).to.eql('SEAT_ALREADY_BOOKED'));",
+                  "pm.test('Details name the unavailable seat', () => pm.expect(payload.error.details.unavailable_seats).to.include(pm.collectionVariables.get('rival_seat_number')));",
+                  "pm.test('The whole request was rejected (s16 is not booked as a side effect)', () => pm.expect(payload.error.details.unavailable_seats).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s16}}, {{s15}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Idempotent booking — first submission (new key)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idem_key', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('Not flagged as a replay', () => pm.expect(pm.response.headers.get('X-Idempotent-Replay')).to.not.eql('true'));",
+                  "pm.test('2 seats for 300.00', () => { pm.expect(b.seat_count).to.eql(2); pm.expect(b.total_amount).to.eql('300.00'); });",
+                  "pm.collectionVariables.set('idem_booking_id', b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idem_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s13}}, {{s14}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Idempotent booking — replay same key & body → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 200 OK (not 201)', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Marked as an idempotent replay', () => pm.expect(pm.response.headers.get('X-Idempotent-Replay')).to.eql('true'));",
+                  "pm.test('Same booking returned — no duplicate created', () => pm.expect(b.id).to.eql(Number(pm.collectionVariables.get('idem_booking_id'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idem_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s13}}, {{s14}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Same idempotency key with a different payload → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 409 Conflict', () => pm.expect(pm.response.code).to.eql(409));",
+                  "pm.test('Error code is IDEMPOTENCY_KEY_REUSED', () => pm.expect(payload.error.code).to.eql('IDEMPOTENCY_KEY_REUSED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idem_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s16}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Booking for a past show → 409 SHOW_ALREADY_STARTED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 409 Conflict', () => pm.expect(pm.response.code).to.eql(409));",
+                  "pm.test('Error code is SHOW_ALREADY_STARTED', () => pm.expect(payload.error.code).to.eql('SHOW_ALREADY_STARTED'));",
+                  "pm.test('Details include the showtime', () => pm.expect(payload.error.details.showtime).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{past_movie_id}}, \"seat_ids\": [{{past_seat_1}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Booking for an unknown user → 404 USER_NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 404 Not Found', () => pm.expect(pm.response.code).to.eql(404));",
+                  "pm.test('Error code is USER_NOT_FOUND', () => pm.expect(payload.error.code).to.eql('USER_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": 999999, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s16}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Client-sent price is ignored (backend pricing wins)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('Server calculated 150.00 and CONFIRMED regardless of client fields', () => {",
+                  "  pm.expect(b.total_amount).to.eql('150.00');",
+                  "  pm.expect(b.status).to.eql('CONFIRMED');",
+                  "});",
+                  "pm.collectionVariables.set('tamper_booking_id', b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s16}}], \"total_amount\": \"1.00\", \"status\": \"CANCELLED\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid booking id \"abc\" → 400 INVALID_ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is INVALID_ID', () => pm.expect(payload.error.code).to.eql('INVALID_ID'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/bookings/abc/"
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown booking id → 404 BOOKING_NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 404 Not Found', () => pm.expect(pm.response.code).to.eql(404));",
+                  "pm.test('Error code is BOOKING_NOT_FOUND', () => pm.expect(payload.error.code).to.eql('BOOKING_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/bookings/999999/"
+          },
+          "response": []
+        },
+        {
+          "name": "Malformed JSON body → 400 INVALID_JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 400 Bad Request', () => pm.expect(pm.response.code).to.eql(400));",
+                  "pm.test('Error code is INVALID_JSON', () => pm.expect(payload.error.code).to.eql('INVALID_JSON'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}},",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE on a booking → 405 METHOD_NOT_ALLOWED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 405 Method Not Allowed', () => pm.expect(pm.response.code).to.eql(405));",
+                  "pm.test('Error code is METHOD_NOT_ALLOWED', () => pm.expect(payload.error.code).to.eql('METHOD_NOT_ALLOWED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{basic_booking_id}}/"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4 · Cancellation",
+      "description": "Cancels the 4-seat booking, checks that the seats are released and the history is intact, rebooks a released seat and rejects a repeated cancellation.",
+      "item": [
+        {
+          "name": "Seat map shows all 16 reserved seats",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "const byId = {}; payload.seats.forEach((s) => { byId[s.id] = s; });",
+                  "const ids = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16].map((n) => Number(pm.collectionVariables.get('s' + n)));",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Seats s1..s16 are booked right now', () => { ids.forEach((id) => pm.expect(byId[id].status, 'seat id ' + id).to.eql('booked')); });",
+                  "pm.test('Summary.booked matches the seat statuses', () => { const booked = payload.seats.filter((s) => s.status === 'booked').length; pm.expect(payload.summary.booked).to.eql(booked); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/{{movie_id}}/seats/"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel the 4-seat booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Booking is CANCELLED and amounts are preserved', () => {",
+                  "  pm.expect(b.status).to.eql('CANCELLED');",
+                  "  pm.expect(b.cancelled_at).to.be.a('string');",
+                  "  pm.expect(b.seat_count).to.eql(4);",
+                  "  pm.expect(b.total_amount).to.eql('510.00');",
+                  "});",
+                  "pm.collectionVariables.set('cancelled_ref', b.booking_reference);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{discount_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Repeated cancellation → 409 BOOKING_ALREADY_CANCELLED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 409 Conflict', () => pm.expect(pm.response.code).to.eql(409));",
+                  "pm.test('Error code is BOOKING_ALREADY_CANCELLED', () => pm.expect(payload.error.code).to.eql('BOOKING_ALREADY_CANCELLED'));",
+                  "pm.test('Message mentions the booking reference', () => pm.expect(payload.error.message).to.contain(pm.collectionVariables.get('cancelled_ref')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{discount_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancelled seats are released, others stay booked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "const byId = {}; payload.seats.forEach((s) => { byId[s.id] = s; });",
+                  "const id = (n) => Number(pm.collectionVariables.get('s' + n));",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('The 4 cancelled seats (s3..s6) are available again', () => { [3,4,5,6].forEach((n) => pm.expect(byId[id(n)].status, 'seat s' + n).to.eql('available')); });",
+                  "pm.test('All other reserved seats (s1, s2, s7..s16) are still booked', () => { [1,2,7,8,9,10,11,12,13,14,15,16].forEach((n) => pm.expect(byId[id(n)].status, 'seat s' + n).to.eql('booked')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/{{movie_id}}/seats/"
+          },
+          "response": []
+        },
+        {
+          "name": "Rebook two released seats (₹300)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 201 Created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "pm.test('Released seats can be booked again for 300.00', () => { pm.expect(b.seat_count).to.eql(2); pm.expect(b.total_amount).to.eql('300.00'); pm.expect(b.status).to.eql('CONFIRMED'); });",
+                  "pm.collectionVariables.set('rebook_booking_id', b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bookings/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": {{user_id}}, \"movie_id\": {{movie_id}}, \"seat_ids\": [{{s3}}, {{s4}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel the rebooked seats",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Booking is CANCELLED', () => pm.expect(b.status).to.eql('CANCELLED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{rebook_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel unknown booking → 404 BOOKING_NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "pm.test('Status is 404 Not Found', () => pm.expect(pm.response.code).to.eql(404));",
+                  "pm.test('Error code is BOOKING_NOT_FOUND', () => pm.expect(payload.error.code).to.eql('BOOKING_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/999999/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "User history keeps both confirmed and cancelled bookings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const history = pm.response.json();",
+                  "const find = (name) => history.find((b) => b.id === Number(pm.collectionVariables.get(name)));",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Cancelled 4-seat booking is still listed as CANCELLED', () => { const b = find('discount_booking_id'); pm.expect(b).to.be.an('object'); pm.expect(b.status).to.eql('CANCELLED'); });",
+                  "pm.test('Active bookings are still CONFIRMED', () => { const b = find('max_booking_id'); pm.expect(b).to.be.an('object'); pm.expect(b.status).to.eql('CONFIRMED'); });",
+                  "pm.test('No duplicate booking ids', () => pm.expect(new Set(history.map((b) => b.id)).size).to.eql(history.length));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/users/{{user_id}}/bookings/"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5 · Cleanup (keeps the collection re-runnable)",
+      "description": "Cancels every booking created by this run so the seats are free the next time the collection is executed.",
+      "item": [
+        {
+          "name": "Cancel basic 2-seat booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Booking is cancelled (or was already cancelled)', () => {",
+                  "  if (pm.response.code === 200) {",
+                  "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "  } else {",
+                  "    pm.expect(pm.response.code).to.eql(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('BOOKING_ALREADY_CANCELLED');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{basic_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel 6-seat booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Booking is cancelled (or was already cancelled)', () => {",
+                  "  if (pm.response.code === 200) {",
+                  "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "  } else {",
+                  "    pm.expect(pm.response.code).to.eql(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('BOOKING_ALREADY_CANCELLED');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{max_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel idempotent booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Booking is cancelled (or was already cancelled)', () => {",
+                  "  if (pm.response.code === 200) {",
+                  "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "  } else {",
+                  "    pm.expect(pm.response.code).to.eql(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('BOOKING_ALREADY_CANCELLED');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{idem_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel rival guest's booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Booking is cancelled (or was already cancelled)', () => {",
+                  "  if (pm.response.code === 200) {",
+                  "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "  } else {",
+                  "    pm.expect(pm.response.code).to.eql(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('BOOKING_ALREADY_CANCELLED');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{rival_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel single-seat tamper-test booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Booking is cancelled (or was already cancelled)', () => {",
+                  "  if (pm.response.code === 200) {",
+                  "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "  } else {",
+                  "    pm.expect(pm.response.code).to.eql(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('BOOKING_ALREADY_CANCELLED');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/bookings/{{tamper_booking_id}}/cancel/"
+          },
+          "response": []
+        },
+        {
+          "name": "Every seat used by this run is available again",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = pm.response.json();",
+                  "const byId = {}; payload.seats.forEach((s) => { byId[s.id] = s; });",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Seats s1..s16 are all available again', () => { for (let n = 1; n <= 16; n++) { const sid = Number(pm.collectionVariables.get('s' + n)); pm.expect(byId[sid].status, 'seat s' + n).to.eql('available'); } });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/movies/{{movie_id}}/seats/"
+          },
+          "response": []
+        },
+        {
+          "name": "Final history check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const history = pm.response.json();",
+                  "const ids = ['basic_booking_id', 'discount_booking_id', 'max_booking_id', 'idem_booking_id', 'rebook_booking_id', 'tamper_booking_id'];",
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('Every booking created in this run is kept as CANCELLED', () => {",
+                  "  ids.forEach((name) => {",
+                  "    const id = Number(pm.collectionVariables.get(name));",
+                  "    const booking = history.find((b) => b.id === id);",
+                  "    pm.expect(booking, name + ' (id ' + id + ')').to.be.an('object');",
+                  "    pm.expect(booking.status, name).to.eql('CANCELLED');",
+                  "    pm.expect(booking.cancelled_at, name).to.be.a('string');",
+                  "  });",
+                  "});",
+                  "pm.test('History has no duplicate booking ids', () => pm.expect(new Set(history.map((b) => b.id)).size).to.eql(history.length));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/users/{{user_id}}/bookings/"
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000/api",
+      "type": "string"
+    },
+    {
+      "key": "movie_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "past_movie_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "past_seat_1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "rival_user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "new_user_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "created_user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "basic_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "basic_ref",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "discount_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "max_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idem_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idem_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "rival_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "rival_seat_number",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cancelled_ref",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "rebook_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tamper_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s3",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s4",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s5",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s6",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s7",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s8",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s9",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s10",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s11",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s12",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s13",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s14",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s15",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s16",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s17",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s18",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s19",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "s20",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
