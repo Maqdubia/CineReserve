@@ -165,15 +165,15 @@ class Migration(migrations.Migration):
             model_name='movie',
             constraint=models.CheckConstraint(condition=models.Q(('duration_minutes__gte', 0)), name='movie_duration_non_negative'),
         ),
-        migrations.AddField(
-            model_name='moviecast',
-            name='movie',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='cast_members', to='cinema.movie'),
+               migrations.AddField(
+            model_name='movie',
+            name='tmdb_id',
+            field=models.PositiveIntegerField(blank=True, null=True),
         ),
-        migrations.AddField(
-            model_name='moviecrew',
-            name='movie',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='crew_members', to='cinema.movie'),
+        migrations.AlterField(
+            model_name='movie',
+            name='tmdb_id',
+            field=models.PositiveIntegerField(blank=True, null=True, unique=True),
         ),
         migrations.AddIndex(
             model_name='moviecast',
