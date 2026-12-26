@@ -1,10 +1,11 @@
 from django.urls import path, re_path
 
-from . import views
+from . import posters, views
 
 app_name = "cinema"
 
 urlpatterns = [
+    path("posters/<int:movie_id>/", posters.poster, name="poster"),
     # Movies & seats
     path("movies/", views.movie_list, name="movie-list"),
     path("movies/<str:movie_id>/", views.movie_detail, name="movie-detail"),

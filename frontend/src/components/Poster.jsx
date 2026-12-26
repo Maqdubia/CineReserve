@@ -352,7 +352,7 @@ export default function Poster({ movie, className = '' }) {
   const kicker = movie.genre || movie.genres?.[0] || 'Feature Film'
 
   return (
-    <div className={`poster poster--${theme} ${className}`} role="img" aria-label={`${title} poster`}>
+    <div className={`poster poster--${theme} ${className}`} role="img" aria-label={`${title} poster`} style={{ isolation: 'isolate' }}>
       <svg className="poster__art" viewBox="0 0 400 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <PosterArt theme={theme} uid={uid} />
       </svg>
@@ -368,6 +368,17 @@ export default function Poster({ movie, className = '' }) {
       <span className="poster__brand" aria-hidden="true">
         CINERESERVE
       </span>
+      {movie.id ? (
+        <img
+          key={movie.id}
+          src={`/api/posters/${movie.id}/`}
+          alt=""
+          loading="lazy"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 5, opacity: 0 }}
+          onLoad={(event) => { event.currentTarget.style.opacity = 1 }}
+          onError={(event) => { event.currentTarget.style.display = 'none' }}
+        />
+      ) : null}
     </div>
   )
 }
