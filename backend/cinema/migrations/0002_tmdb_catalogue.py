@@ -165,11 +165,7 @@ class Migration(migrations.Migration):
             model_name='movie',
             constraint=models.CheckConstraint(condition=models.Q(('duration_minutes__gte', 0)), name='movie_duration_non_negative'),
         ),
-               migrations.AddField(
-            model_name='movie',
-            name='tmdb_id',
-            field=models.PositiveIntegerField(blank=True, null=True),
-        ),
+              
         migrations.AlterField(
             model_name='movie',
             name='tmdb_id',
