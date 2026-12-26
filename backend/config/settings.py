@@ -152,3 +152,7 @@ CORS_ALLOW_HEADERS = [
     "user-agent",
     "x-requested-with",
 ]
+DB_SSL_CA = os.environ.get("DB_SSL_CA")
+if DB_SSL_CA:
+    DATABASES["default"]["OPTIONS"]["ssl_mode"] = "VERIFY_IDENTITY"
+    DATABASES["default"]["OPTIONS"]["ssl"] = {"ca": DB_SSL_CA}
